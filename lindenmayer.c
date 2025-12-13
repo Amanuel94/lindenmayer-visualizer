@@ -9,25 +9,22 @@
 #include "stb_malloc.h"
 
 #define HEAP_SIZE STBM_HEAP_SIZEOF + 1024*1024 
+#define SQUARE_HEIGHT 400
+#define WINDOW_WIDTH 500
+#define WINDOW_HEIGHT 500
+#define POSX 0
+#define POSY 0
 #define n_constants 3
 #define n_alpha 2
+#define n_rules 2
 
-static const char *rules[] = {"+BF.AFA.FB+", ".AF+BFB+FA."};
-static const float angle = PI/2;
-static const size_t l_rules[2] = {11, 11};
-static const char alpha[n_alpha] =  {'A', 'B'};
-static const char constants[n_constants] =  {'F', '.', '+'};
-static const char axiom = 'A';
-
-
-/* static const char *rules[] = {"BF+AF+B", "AF.BF.A"}; */
-/* static const float angle = PI/2; */
-/* static const size_t l_rules[2] = {7, 7}; */
-/* static const char alpha[n_alpha] =  {'A', 'B'}; */
-/* static const char constants[n_constants] =  {'F', '.', '+'}; */
-/* static const char axiom = 'A'; */
-
-
+// TODO: move this to file
+static  char *rules[] = {"+BF.AFA.FB+-", ".AF+BFB+FA."};
+static  float angle = PI/2;
+static  size_t l_rules[n_rules] = {11, 11};
+static  char alpha[n_alpha] =  {'A', 'B'};
+static  char constants[n_constants] =  {'F', '.', '+'};
+static  char axiom = 'A';
 
 static void * lm__alloc(void *context, size_t size, size_t *outsize)
 {
@@ -46,6 +43,30 @@ typedef struct node {
   struct node* children;
 } Node;
 
+typedef struct curve_info {
+  char* name;
+  int order;
+  float length;
+  Vector2* map;
+  size_t map_size;
+  Node* tree;
+  Vector2 center;
+  char axiom;
+  char *rules[n_rules];
+  float angle;
+  char alpha[n_alpha];
+  char constants[n_constants];
+} CurveInfo;
+
+
+void __prepare_ci_values(CurveInfo *ci){
+  for(int i = 0; i < n_rules; i++) ci->rules[i] = rules[i];
+  for(int i = 0; i < n_alpha; i++) ci->alpha[i] = alpha[i];
+  for(int i = 0; i < n_constants; i++) ci->constants[i] = constants[i];
+  ci->angle = angle;
+  ci->axiom = axiom;
+  ci->name = "LindenMayer - Hilbert";
+}
 
 int contains(char x, const char *arr, size_t count) {
   for(size_t i = 0; i < count; i++)
@@ -59,19 +80,19 @@ Node* construct_tree(stbm_heap *pheap, int depth, char label){
 
   Node *root = NULL;
 
-  if(depth == 1){
+  if(depth == 0){
     root = (Node*)stbm_alloc(NULL, pheap, sizeof(Node), 0);
     if(!root) return NULL;
     root->label = label;
     return root;
   }
 
-  if(depth > 1 || !contains(label, alpha, n_alpha)){
+  if(depth > 0 || !contains(label, alpha, n_alpha)){
     root = (Node*)stbm_alloc(NULL, pheap, sizeof(Node), 0);
     if(!root) return NULL;
 
     root->label = label;
-    if(depth > 1 && contains(label, alpha, n_alpha)){
+    if(depth > 0 && contains(label, alpha, n_alpha)){
         int index = _char_to_index(label);
         root->n_children = l_rules[index];
         root->children = (Node*)stbm_alloc(NULL, pheap, root->n_children * sizeof(Node), 0);
@@ -107,12 +128,12 @@ void _scan_tree(Node* root, char* buf, size_t buf_size, int *ptr){
 }
 
 int __order_n_string_size(int order){
-  if(order == 1) return 1;
-  return  7*((1 << 2*(order-1)) - 1)/3;
+  if(order == 0) return 1;
+  return  7*((1 << 2*(order + 1)) - 1)/3;
 }
 
 float step_size(int order){
-  return 700*pow(2, -order);
+  return SQUARE_HEIGHT*pow(2, -order);
 }
 
 
@@ -148,7 +169,7 @@ Color shade(Color color, char shade){
 }
 
 void DrawLindenMayer(Vector2* map, size_t count, Color color, float t, float total){
-  float l = 0, dl = 0;
+  float l = 0, dl = Vector2Distance(map[0], map[1]);;
   int i = 0;
   
   for(i = 0; i < count - 1 && l + dl <= total*t; i++){
@@ -164,9 +185,28 @@ void DrawLindenMayer(Vector2* map, size_t count, Color color, float t, float tot
   }
 }
 
-int main(void){
 
-  int order = 7;
+Vector2 map_center(Vector2* map, size_t map_size){
+  Vector2 sum = {0, 0};
+  for(int i = 0; i < map_size; i++) sum = Vector2Add(sum, map[i]);
+  return Vector2Scale(sum, 1.0/map_size);
+}
+
+void center_map(CurveInfo* ci){
+  Vector2 screen_center = {WINDOW_WIDTH / 2.0, WINDOW_HEIGHT / 2.0};
+  for(int i = 0; i < ci->map_size; i++) ci->map[i] = Vector2Add(ci->map[i], Vector2Subtract(screen_center, ci->center));
+}
+
+int main(int argc, char** argv){
+
+
+  CurveInfo ci = {0};
+
+  ci.order = (argc > 0) ? atoi(argv[1]) : 1;
+  assert(0 < ci.order);
+
+  // prepare metadata
+  __prepare_ci_values(&ci);
 
   // create arena for allocaing tree
   void* storage = malloc(HEAP_SIZE);
@@ -180,30 +220,33 @@ int main(void){
   assert(pheap != NULL);
 
   // construct regular tree 
-  Node* root = construct_tree(pheap, order, axiom);
+  Node* root = construct_tree(pheap, ci.order, axiom);
   assert(root != NULL);
+  ci.tree = root;
 
   // perform dfs on regular tree and read only leaf nodes
-  int N = __order_n_string_size(order);
+  int N = __order_n_string_size(ci.order);
   char buf[N]; int ptr = 0;
-  _scan_tree(root, buf, N, &ptr);
+  _scan_tree(ci.tree, buf, N, &ptr);
 
   // create vectors
-  size_t count = 1 << (2*(order-1));
-  Vector2 *map = malloc(sizeof(Vector2) * count);
-  create_map(buf, map, N, order, (Vector2){40, 40}, (Vector2){1, 0});
-  float total_len = total_length(order, 700);
+  ci.map_size = 1 << (2*(ci.order));
+  ci.map = malloc(sizeof(Vector2) * ci.map_size);
+  create_map(buf, ci.map, N, ci.order, (Vector2){POSX, POSY}, (Vector2){1, 0});
+  ci.length = total_length(ci.order, SQUARE_HEIGHT);
+  ci.center = map_center(ci.map, ci.map_size);
+  center_map(&ci);
 
   //draw curve
-  InitWindow(500, 500, "LindenMayer - Hilbert");
+  InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, ci.name);
   SetTargetFPS(60);
 
-  float t = 0, dt = 0.001;
+  float t = 0, dt = 0.01;
   while(!WindowShouldClose()){
     BeginDrawing();
     ClearBackground(BLACK);
 
-    DrawLindenMayer(map, count, WHITE, t, total_len);
+    DrawLindenMayer(ci.map, ci.map_size, WHITE, t, ci.length);
 
     EndDrawing();
    
@@ -211,7 +254,7 @@ int main(void){
   }
 
   CloseWindow();
-  free(map);
+  free(ci.map);
+  free(storage);
   stbm_free(NULL, pheap, NULL);
 }
-
