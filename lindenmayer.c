@@ -6,10 +6,11 @@
 #include <string.h>
 #include <assert.h>
 #define STB_MALLOC_IMPLEMENTATION 
+#define STBM_STATIC
 #include "stb_malloc.h"
 
-#define MAX(x, y) x < y ? y : x
-#define MIN(x, y) x < y ? x : y
+#define MAX(x, y) (x < y ? y : x)
+#define MIN(x, y) (x < y ? x : y)
 
 #define HEAP_SIZE STBM_HEAP_SIZEOF + 1024*1024 
 #define SQUARE_HEIGHT 400
@@ -27,13 +28,13 @@
 
 // TODO: move this to file
 static const size_t n_rules = 2; 
-static  char *rules[] = {"+BF.AFA.FB+", ".AF+BFB+FA."};
+static  char *rules[] = {"A*B*A+*+B*A*B.*.A*B*A", "B*A*B.*.A*B*A+*+B*A*B"};
 static  float angle = PI/2;
-static  size_t l_rules[] = {11, 11};
+static  size_t l_rules[] = {21, 21};
 static const size_t n_alpha = 2; 
 static  char alpha[] =  {'A', 'B'};
 static const size_t n_constants = 3;
-static  char constants[] =  {'F', '.', '+'};
+static  char constants[] =  {'*', '.', '+'};
 static  char axiom = 'A';
 
 static void * lm__alloc(void *context, size_t size, size_t *outsize)
@@ -64,13 +65,15 @@ typedef struct curve_info {
   char axiom;
   size_t n_rules;
   size_t l_rules[MAX_N_RULES];
-  char rules[MAX_N_RULES][MAX_N_RULES + 1];
+  char rules[MAX_L_RULES + 1][MAX_N_RULES];
   float angle;
   size_t n_alpha;
   char alpha[MAX_N_ALPHA];
   size_t n_constants;
   char constants[MAX_N_CONSTANTS];
   float animation_speed;
+  float width;
+  float height;
 } CurveInfo;
 
 
@@ -94,7 +97,7 @@ void __allocate_rules(CurveInfo *ci){
   while(i < ci->n_rules){
     assert(ci->l_rules[i] < MAX_L_RULES);
     memcpy(ci->rules[i], rules[i], ci->l_rules[i]);  
-    ci->rules[i][l_rules[i]] = '\0';
+    ci->rules[i][l_rules[i]] = '\0'; // for debugging
     i++;
   }
 
@@ -178,7 +181,8 @@ size_t __order_n_string_size(CurveInfo *ci){
 }
 
 float step_size(int order){
-  return SQUARE_HEIGHT*pow(2, -order);
+  return SQUARE_HEIGHT * (1 << order);
+  
 }
 
 
@@ -186,6 +190,8 @@ void __create_map(char* turtle, size_t buf_size, CurveInfo *ci, Vector2 start, V
   float ss = step_size(ci->order);
   ci->map[0] = start;
   size_t j = 1;
+  float max_x = 0, max_y = 0;
+  float min_x = 0, min_y = 0;
 
   for(int i = 0; i < buf_size; i++){
     switch (turtle[i]) {
@@ -193,7 +199,9 @@ void __create_map(char* turtle, size_t buf_size, CurveInfo *ci, Vector2 start, V
                 break;
       case '.': facing = Vector2Rotate(facing, -angle);
                 break;
-      case 'F': ci->map[j] = Vector2Add(ci->map[j-1], Vector2Multiply((Vector2){ss, ss}, Vector2Normalize(facing)));
+      case '*': ci->map[j] = Vector2Add(ci->map[j-1], Vector2Multiply((Vector2){ss, ss}, Vector2Normalize(facing)));
+                max_x = MAX(max_x, ci->map[j].x); max_y = MAX(max_y, ci->map[j].y);
+                min_x = MIN(min_x, ci->map[j].x); min_y = MIN(min_y, ci->map[j].y);
                 j++;
                 break;
     }
@@ -201,6 +209,8 @@ void __create_map(char* turtle, size_t buf_size, CurveInfo *ci, Vector2 start, V
 
   // number of points on map = number of forward steps + 1
   ci->map_size = j;
+  ci->width = max_x - min_x;
+  ci->height = max_y - min_y;
 }
 
 void __calculate_length(CurveInfo *ci){
@@ -214,21 +224,38 @@ void __calculate_length(CurveInfo *ci){
   ci->length = l;
 }
 
+void __fit_map_in_square(CurveInfo *ci){
+
+  const float w_factor = SQUARE_HEIGHT / (float)(ci->width);
+  const float h_factor = SQUARE_HEIGHT / (float)(ci->height);
+
+
+  for(int i = 0; i < ci->map_size; i++){
+    ci->map[i].x *= w_factor;
+    ci->map[i].y *= h_factor;
+  }
+
+
+  
+}
+
 Color shade(Color color, float shade){
   return (Color){
-        .r = color.r,
+        .r = color.r * sin(PI*shade / 2),
         .g = color.g,
-        .b = color.b,
-        .a = (unsigned char)(255 * shade),
+        .b = color.b * (1 - sin(PI*shade / 2)),
+        .a = 200,
   };
 }
 
 void DrawLindenMayer(CurveInfo *ci, Color color, float t, float total){
   float l = 0, dl = Vector2Distance(ci->map[0], ci->map[1]);;
+  float ratio_drawn; 
   int i = 0;
   
   for(i = 0; i < ci->map_size - 1 && l + dl <= total*t; i++){
-    DrawLineV(ci->map[i], ci->map[i+1], shade(color, 0.9));
+    ratio_drawn = l / ci->length;
+    DrawLineV(ci->map[i], ci->map[i+1], shade(color, ratio_drawn));
     dl = Vector2Distance(ci->map[i], ci->map[i+1]);
     l += dl;
   }
@@ -236,8 +263,11 @@ void DrawLindenMayer(CurveInfo *ci, Color color, float t, float total){
   if(i < ci->map_size - 1){
     float rem = t*total - l;
     Vector2 dest = Vector2Add(ci->map[i], Vector2Scale(Vector2Normalize(Vector2Subtract(ci->map[i+1], ci->map[i])), rem));
-    DrawLineV(ci->map[i], dest, color);
+    ratio_drawn = (l + rem) / ci->length;
+    DrawLineV(ci->map[i], dest, shade(color,  ratio_drawn));
   }
+
+  DrawCircleV(ci->map[i], 2, WHITE);
 }
 
 
@@ -290,6 +320,7 @@ int main(int argc, char** argv){
   // create vectors
   ci.map = malloc(sizeof(Vector2) * (N + 1));
   __create_map(buf, N, &ci, (Vector2){POSX, POSY}, (Vector2){1, 0});
+  __fit_map_in_square(&ci);
   __calculate_length(&ci);
 
   __center_map(&ci);
