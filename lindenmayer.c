@@ -55,25 +55,25 @@ typedef struct node {
 } Node;
 
 typedef struct curve_info {
-  char* name;
-  int order;
-  float length;
-  Vector2* map;
-  size_t map_size;
   Node* tree;
   Vector2 center;
-  char axiom;
-  size_t n_rules;
-  size_t l_rules[MAX_N_RULES];
-  char rules[MAX_L_RULES + 1][MAX_N_RULES];
-  float angle;
-  size_t n_alpha;
+  Vector2* map;
   char alpha[MAX_N_ALPHA];
-  size_t n_constants;
+  char axiom;
   char constants[MAX_N_CONSTANTS];
+  char rules[MAX_L_RULES + 1][MAX_N_RULES];
+  char* name;
+  float angle;
   float animation_speed;
-  float width;
   float height;
+  float length;
+  float width;
+  int order;
+  size_t l_rules[MAX_N_RULES];
+  size_t map_size;
+  size_t n_alpha;
+  size_t n_constants;
+  size_t n_rules;
 } CurveInfo;
 
 
@@ -91,28 +91,27 @@ void __prepare_ci_values(CurveInfo *ci){
   ci->name = "Lindemayer";
 }
 
-void __allocate_rules(CurveInfo *ci){
+void __allocate_rules(CurveInfo *ci) {
 
-  int i = 0;  
-  while(i < ci->n_rules){
+  int i = 0;
+  while (i < ci->n_rules) {
     assert(ci->l_rules[i] < MAX_L_RULES);
-    memcpy(ci->rules[i], rules[i], ci->l_rules[i]);  
+    memcpy(ci->rules[i], rules[i], ci->l_rules[i]);
     ci->rules[i][l_rules[i]] = '\0'; // for debugging
     i++;
   }
-
-  
 }
 
 int __contains(char x, const char *arr, size_t count) {
-  for(size_t i = 0; i < count; i++)
-    if(arr[i] == x) return 1;
+  for (size_t i = 0; i < count; i++)
+    if (arr[i] == x)
+      return 1;
   return 0;
 }
 
 int _char_to_index(char c) { return c - 'A'; }
 
-Node* construct_tree(stbm_heap *pheap, int depth, char label){
+Node *construct_tree(stbm_heap *pheap, int depth, char label) {
 
   Node *root = NULL;
 

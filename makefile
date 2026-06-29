@@ -1,0 +1,29 @@
+##
+# LinderMayer
+#
+# @file
+# @version 0.1
+
+CC := gcc
+
+CFLAGS := -std=c2x -Wall -Wno-unused-function
+LDFLAGS := -L/usr/local/lib
+LDLIBS := -lraylib -lm
+
+TARGET := bin/lindenmayer
+ARGS := 3 3
+
+.PHONY: run clean
+
+$(TARGET): lindenmayer.c | bin
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LDFLAGS) $(LDLIBS) -o $@
+
+bin:
+	mkdir -p bin
+
+run: $(TARGET)
+	./$(TARGET) $(ARGS)
+
+clean:
+	rm -rf bin
+# end
