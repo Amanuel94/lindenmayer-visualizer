@@ -11,7 +11,7 @@ LDFLAGS := -L/usr/local/lib
 LDLIBS := -lraylib -lm
 
 TARGET := bin/lindenmayer
-ARGS := 3 3
+ARGS := 3 3 ./input
 
 .PHONY: run clean
 
