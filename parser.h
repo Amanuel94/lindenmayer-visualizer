@@ -9,7 +9,7 @@ typedef struct {
     char axiom;
     size_t n_rules;
     char **rules;
-    int *l_rules;
+    size_t *l_rules;
     int deg;
     char *alpha;
     int n_alpha;
@@ -22,7 +22,7 @@ typedef struct {
 
 extern void allocate_inp(input* inp, int max_l_rules, int max_n_rules, int max_n_constants) {
    inp->rules = (char**)malloc(max_n_rules * sizeof(char*));
-   inp->l_rules = (int*)malloc(max_l_rules * sizeof(char));
+   inp->l_rules = (size_t*)malloc(max_l_rules * sizeof(char));
    for (int i = 0; i < max_n_rules; i++) {
        inp->rules[i] = (char*) malloc(sizeof(char) * max_l_rules);
    }
@@ -95,7 +95,7 @@ extern void print_input(input* inp) {
     printf("axiom: %c \n", inp->axiom);
     printf("n_rules: %zu \n", inp->n_rules);
     for (int i = 0; i < inp->n_rules; i++) {
-        printf("\t %s (len = %d)\n", inp->rules[i], inp->l_rules[i]);
+        printf("\t %s (len = %zu)\n", inp->rules[i], inp->l_rules[i]);
     }
     printf("deg: %d\n", inp->deg);
     printf("n_alpha: %d \n", inp->n_alpha);

@@ -8,6 +8,7 @@
 #define STB_MALLOC_IMPLEMENTATION 
 #define STBM_STATIC
 #include "stb_malloc.h"
+#include "parser.h"
 
 #define MAX(x, y) (x < y ? y : x)
 #define MIN(x, y) (x < y ? x : y)
@@ -25,17 +26,6 @@
 /* #define n_constants 3 */
 /* #define n_alpha 2 */
 /* #define n_rules 2 */
-
-// TODO: move this to file
-static const size_t n_rules = 2; 
-static  char *rules[] = {"A*B*A+*+B*A*B.*.A*B*A", "B*A*B.*.A*B*A+*+B*A*B"};
-static  float angle = PI/2;
-static  size_t l_rules[] = {21, 21};
-static const size_t n_alpha = 2; 
-static  char alpha[] =  {'A', 'B'};
-static const size_t n_constants = 3;
-static  char constants[] =  {'*', '.', '+'};
-static  char axiom = 'A';
 
 static void * lm__alloc(void *context, size_t size, size_t *outsize)
 {
@@ -61,7 +51,7 @@ typedef struct curve_info {
   char alpha[MAX_N_ALPHA];
   char axiom;
   char constants[MAX_N_CONSTANTS];
-  char rules[MAX_L_RULES + 1][MAX_N_RULES];
+  char rules[MAX_N_RULES + 1][MAX_L_RULES + 1];
   char* name;
   float angle;
   float animation_speed;
@@ -77,27 +67,25 @@ typedef struct curve_info {
 } CurveInfo;
 
 
-void __prepare_ci_values(CurveInfo *ci){
-  ci->n_alpha = n_alpha;
-  ci->n_rules = n_rules;
-  ci->n_constants = n_constants;
+void __prepare_ci_values(CurveInfo *ci, input *inp){
+  ci->n_alpha = inp->n_alpha;
+  ci->n_rules = inp->n_rules;
+  ci->n_constants = inp->n_constants;
    
-  memcpy(ci->l_rules, l_rules, (sizeof(size_t)*ci->n_rules));
-  memcpy(ci->alpha, alpha, ci->n_alpha*sizeof(char));
-  memcpy(ci->constants, constants, ci->n_constants*sizeof(char));
+  memcpy(ci->l_rules, inp->l_rules, (sizeof(size_t)*ci->n_rules));
+  memcpy(ci->alpha, inp->alpha, ci->n_alpha*sizeof(char));
+  memcpy(ci->constants, inp->constants, ci->n_constants*sizeof(char));
 
-  ci->angle = angle;
-  ci->axiom = axiom;
+  ci->angle = inp->deg * PI / 180;
+  ci->axiom = inp->axiom;
   ci->name = "Lindemayer";
 }
 
-void __allocate_rules(CurveInfo *ci) {
-
-  int i = 0;
+void __allocate_rules(CurveInfo *ci, input *inp) {
+  size_t i = 0;
   while (i < ci->n_rules) {
-    assert(ci->l_rules[i] < MAX_L_RULES);
-    memcpy(ci->rules[i], rules[i], ci->l_rules[i]);
-    ci->rules[i][l_rules[i]] = '\0'; // for debugging
+    assert(inp->l_rules[i] < MAX_L_RULES);
+    memcpy(ci->rules[i], inp->rules[i], inp->l_rules[i]);
     i++;
   }
 }
@@ -111,7 +99,7 @@ int __contains(char x, const char *arr, size_t count) {
 
 int _char_to_index(char c) { return c - 'A'; }
 
-Node *construct_tree(stbm_heap *pheap, int depth, char label) {
+Node *construct_tree(stbm_heap *pheap, int depth, char label, CurveInfo *ci) {
 
   Node *root = NULL;
 
@@ -122,23 +110,22 @@ Node *construct_tree(stbm_heap *pheap, int depth, char label) {
     return root;
   }
 
-  if(depth > 0 || !__contains(label, alpha, n_alpha)){
+  if(depth > 0 || !__contains(label, ci->alpha, ci->n_alpha)){
     root = (Node*)stbm_alloc(NULL, pheap, sizeof(Node), 0);
     if(!root) return NULL;
 
     root->label = label;
-    if(depth > 0 && __contains(label, alpha, n_alpha)){
+    if(depth > 0 && __contains(label, ci->alpha, ci->n_alpha)){
         int index = _char_to_index(label);
-        root->n_children = l_rules[index];
+        root->n_children = ci->l_rules[index];
         root->children = (Node*)stbm_alloc(NULL, pheap, root->n_children * sizeof(Node), 0);
 
-        for(int i = 0; i < root->n_children; i++){
-        Node* child;
-        if((child = construct_tree(pheap, depth-1, rules[index][i])) == NULL){
-            continue;
-        }
-
-        root->children[i] = *child;
+        for(size_t i = 0; i < root->n_children; i++){
+            Node* child;
+            if((child = construct_tree(pheap, depth-1, ci->rules[index][i], ci)) == NULL){
+                continue;
+            }
+            root->children[i] = *child;
         }
     }
   }
@@ -147,10 +134,10 @@ Node *construct_tree(stbm_heap *pheap, int depth, char label) {
 }
 
 // does inorder traversal on grammar tree
-void _scan_tree(Node* root, char* buf, size_t buf_size, int *ptr){
+void _scan_tree(Node* root, char* buf, size_t buf_size, int *ptr, CurveInfo *ci){
 
   if(!root->n_children){
-    if (__contains(root->label, constants, n_constants) && *ptr < buf_size) {
+    if (__contains(root->label, ci->constants, ci->n_constants) && *ptr < buf_size) {
         buf[*ptr] = root->label;
         (*ptr)++;
     }
@@ -158,21 +145,21 @@ void _scan_tree(Node* root, char* buf, size_t buf_size, int *ptr){
   }
 
   for(int i = 0; i < root->n_children; i++){
-    _scan_tree(&root->children[i], buf, buf_size, ptr);
+    _scan_tree(&root->children[i], buf, buf_size, ptr, ci);
   }
 
 }
 
 size_t __order_n_string_size(CurveInfo *ci){
   size_t max_n_non_leaf = 0, max_n_leaf = 0;
-  for(int i = 0; i < n_rules; i++){
+  for(int i = 0; i < ci->n_rules; i++){
     int count = 0;
     for(int j = 0; j < ci->l_rules[i]; j++){
       // counts the number of alphabet in the rule = number of non_leaves
       count += __contains(ci->rules[i][j], ci->alpha, ci->n_alpha);
     }
     max_n_non_leaf = MAX(max_n_non_leaf, count);
-    max_n_leaf = MAX(l_rules[i] - count, max_n_leaf);
+    max_n_leaf = MAX(ci->l_rules[i] - count, max_n_leaf);
     
   }
   if(ci->order <= 0) return 1;
@@ -194,11 +181,11 @@ void __create_map(char* turtle, size_t buf_size, CurveInfo *ci, Vector2 start, V
 
   for(int i = 0; i < buf_size; i++){
     switch (turtle[i]) {
-      case '+': facing = Vector2Rotate(facing, angle);
+      case 'a': facing = Vector2Rotate(facing, ci->angle);
                 break;
-      case '.': facing = Vector2Rotate(facing, -angle);
+      case 'b': facing = Vector2Rotate(facing, -ci->angle);
                 break;
-      case '*': ci->map[j] = Vector2Add(ci->map[j-1], Vector2Multiply((Vector2){ss, ss}, Vector2Normalize(facing)));
+      case 'c': ci->map[j] = Vector2Add(ci->map[j-1], Vector2Multiply((Vector2){ss, ss}, Vector2Normalize(facing)));
                 max_x = MAX(max_x, ci->map[j].x); max_y = MAX(max_y, ci->map[j].y);
                 min_x = MIN(min_x, ci->map[j].x); min_y = MIN(min_y, ci->map[j].y);
                 j++;
@@ -264,9 +251,9 @@ void DrawLindenMayer(CurveInfo *ci, Color color, float t, float total){
     Vector2 dest = Vector2Add(ci->map[i], Vector2Scale(Vector2Normalize(Vector2Subtract(ci->map[i+1], ci->map[i])), rem));
     ratio_drawn = (l + rem) / ci->length;
     DrawLineV(ci->map[i], dest, shade(color,  ratio_drawn));
+    DrawCircleV(dest, 2, WHITE);
   }
 
-  DrawCircleV(ci->map[i], 2, WHITE);
 }
 
 
@@ -286,16 +273,30 @@ int main(int argc, char** argv){
 
   CurveInfo ci = {0};
 
-  ci.order = (argc > 0) ? atoi(argv[1]) : 1;
-  ci.animation_speed = (argc > 2) ? atof(argv[2]) : 5;
+  ci.order = atoi(argv[1]);
+  ci.animation_speed = atof(argv[2]);
+  if (argc < 4){
+      fprintf(stderr, "Insufficient number of arguments. Use lindenmayer <degree> <speed> <rule definition>");
+  }
+  ci.order = atoi(argv[1]);
   assert(0 < ci.order);
 
-  // prepare metadata
-  __prepare_ci_values(&ci);
-  // allocate rules
-  __allocate_rules(&ci);
+  ci.animation_speed = atof(argv[2]);
 
-  // create arena for allocaing tree
+  input inp = {0};
+  allocate_inp(&inp, MAX_L_RULES, MAX_N_RULES, MAX_N_CONSTANTS);
+  FILE *f = fopen(argv[3], "r");
+  while (!feof(f)){
+      readline(f, &inp); 
+  }
+  fclose(f);
+
+  // prepare metadata
+  __prepare_ci_values(&ci, &inp);
+  // allocate rules
+  __allocate_rules(&ci, &inp);
+
+  // create heap for allocaing tree
   void* storage = malloc(HEAP_SIZE);
   assert(storage != NULL);
   stbm_heap_config hc = {0};
@@ -304,17 +305,17 @@ int main(int argc, char** argv){
   hc.user_context = NULL;
   hc.minimum_alignment = 0;
   stbm_heap* pheap = stbm_heap_init(storage, HEAP_SIZE, &hc);
-  assert(pheap != NULL);
+  assert(pheap != NULL);  
 
-  // construct regular tree 
-  Node* root = construct_tree(pheap, ci.order, axiom);
+  // construct regular tree
+  Node* root = construct_tree(pheap, ci.order, ci.axiom,  &ci);
   assert(root != NULL);
   ci.tree = root;
 
   // perform dfs on regular tree and read only leaf nodes
   int N = __order_n_string_size(&ci);
   char buf[N]; int ptr = 0;
-  _scan_tree(ci.tree, buf, N, &ptr);
+  _scan_tree(ci.tree, buf, N, &ptr, &ci);
 
   // create vectors
   ci.map = malloc(sizeof(Vector2) * (N + 1));
@@ -342,7 +343,10 @@ int main(int argc, char** argv){
   }
 
   CloseWindow();
+  deallocate_inp(&inp);
   stbm_free(NULL, pheap, NULL);
   free(storage);
   free(ci.map);
+
+    
 }

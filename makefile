@@ -6,7 +6,7 @@
 
 CC := gcc
 
-CFLAGS := -std=c2x -Wall -Wno-unused-function
+CFLAGS := -std=c2x -Wall -Wno-unused-function 
 LDFLAGS := -L/usr/local/lib
 LDLIBS := -lraylib -lm
 
@@ -23,6 +23,9 @@ bin:
 
 run: $(TARGET)
 	./$(TARGET) $(ARGS)
+
+debug:
+	$(CC) -g -O0 lindenmayer.c $< $(LDFLAGS) $(LDLIBS) -o $(TARGET)
 
 clean:
 	rm -rf bin
