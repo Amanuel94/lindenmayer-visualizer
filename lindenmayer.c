@@ -180,12 +180,14 @@ void __create_map(char* turtle, size_t buf_size, CurveInfo *ci, Vector2 start, V
   float min_x = 0, min_y = 0;
 
   for(int i = 0; i < buf_size; i++){
+    if(!__contains(turtle[i], ci->constants, ci->n_constants))
+         continue;
     switch (turtle[i]) {
-      case 'a': facing = Vector2Rotate(facing, ci->angle);
+    case 'a': facing = Vector2Rotate(facing, ci->angle);
                 break;
-      case 'b': facing = Vector2Rotate(facing, -ci->angle);
+    case 'b': facing = Vector2Rotate(facing, -ci->angle);
                 break;
-      case 'c': ci->map[j] = Vector2Add(ci->map[j-1], Vector2Multiply((Vector2){ss, ss}, Vector2Normalize(facing)));
+    default: ci->map[j] = Vector2Add(ci->map[j-1], Vector2Multiply((Vector2){ss, ss}, Vector2Normalize(facing)));
                 max_x = MAX(max_x, ci->map[j].x); max_y = MAX(max_y, ci->map[j].y);
                 min_x = MIN(min_x, ci->map[j].x); min_y = MIN(min_y, ci->map[j].y);
                 j++;
