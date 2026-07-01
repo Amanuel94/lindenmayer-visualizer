@@ -239,7 +239,7 @@ Color shade(Color color, float shade){
 void DrawLindenMayer(CurveInfo *ci, Color color, float t, float total){
   float l = 0, dl = Vector2Distance(ci->map[0], ci->map[1]);;
   float ratio_drawn; 
-  int i = 0;
+  size_t i = 0;
   
   for(i = 0; i < ci->map_size - 1 && l + dl <= total*t; i++){
     ratio_drawn = l / ci->length;
@@ -279,6 +279,7 @@ int main(int argc, char** argv){
   ci.animation_speed = atof(argv[2]);
   if (argc < 4){
       fprintf(stderr, "Insufficient number of arguments. Use lindenmayer <degree> <speed> <rule definition>");
+      return 1;
   }
   ci.order = atoi(argv[1]);
   assert(0 < ci.order);

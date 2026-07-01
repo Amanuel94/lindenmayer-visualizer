@@ -14,11 +14,26 @@ typedef struct {
     char *alpha;
     int n_alpha;
     char *constants;
-    int n_constants;
+    size_t n_constants;
     int max_n_rules;
     int max_n_constants;
     
 } input; 
+
+
+int split_by(char *str, size_t n_str,  char* buf, size_t n_buf, char del){
+    for (size_t i = 0; i < n_str; i++) {
+        if(i % 2 == 1){
+            if (str[i] != del){
+                fprintf(stderr, "Invalid list of constants");
+                return 1;
+            }
+            continue;
+        }
+        buf[i/2] = str[i];
+    }
+    return 0;
+}
 
 extern void allocate_inp(input* inp, int max_l_rules, int max_n_rules, int max_n_constants) {
    inp->rules = (char**)malloc(max_n_rules * sizeof(char*));
@@ -61,6 +76,7 @@ extern void readline(FILE *fp, input *inp){
       fprintf(stderr, "Error matching rule name from file\n");
   }
   int n;
+  char consts[inp->max_n_constants * 2 + 1]; // multiply by two for delimiters
   switch (type) {
       case 'A':
           fscanf(fp, "%d \n", &n);
@@ -77,11 +93,17 @@ extern void readline(FILE *fp, input *inp){
              inp->l_rules[i] = strlen(inp->rules[i]);
           }
           
-          __compute_n_constants(inp); 
-          for (int i = 0; i < inp->n_constants; i++) {
-              inp->constants[i] = i + 'a'; 
-          } 
           break;
+      case 'C':
+          fscanf(fp, " %s \n", consts);
+          size_t n_str = strlen(consts);
+          assert(n_str % 2 == 1);
+          inp->n_constants = n_str/2 + 1;
+          int res = split_by(consts, n_str, inp->constants, inp->n_constants, ',');
+          if(res != 0){
+             return; 
+          }
+          
       case 'T':
            fscanf(fp, "%d \n", &(inp->deg));
            break;
